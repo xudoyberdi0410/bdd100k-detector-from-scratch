@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Weights, exports, checkpoints
+*.pt
+*.pth
+*.onnx
+*.bin
+*.ncnn.param
+runs/
+sim/models/
+ov/
+ov_cache/
+
+# Data
+quant_set/
+sim/data/
+*.jpg
+!results/**/*.jpg
+*.mp4
+*.mov
+*.tar
+*.zip
+
+# Logs, local env
+*.log
+.env
+.cache/

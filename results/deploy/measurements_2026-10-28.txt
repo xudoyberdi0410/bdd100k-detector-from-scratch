@@ -1,0 +1,85 @@
+Deployment measurements of the from-scratch detector (best.pt of the 1280 run), 2026-10-28.
+Console output below is copied verbatim (model paths shortened; commands written in this repo's CLI form).
+The scripts print Russian labels:
+  "сеть N мс/кадр" = network time per frame, "класс" = class, "рамок" = ground-truth boxes,
+  "задержка" = latency (1 request), "поток кадров" = throughput (async requests), "к/с" = frames/s.
+
+Evaluation frames: 818 frames / 9949 boxes from the official BDD100K val set
+(test split of deploy/make_quant_set.py; 818 of its 1000 frames were available locally).
+INT8 calibration: 300 other frames (calib split of the same script), disjoint from the 818.
+Input 1280x736 unless noted, batch 1. Times cover the network only (no resize, no NMS).
+
+== Desktop: AMD Radeon RX 580 (ncnn, Vulkan) and PyTorch reference =========================
+$ python -m deploy.eval_ncnn vk16 1280 ; ... vk32 1280 ; ... torch 1280
+== vk16, сеть 29.5 мс/кадр
+класс          рамок      P      R   AP50  AP50-95
+все             9949  0.704  0.545  0.607    0.365
+pedestrian      1096  0.782  0.574  0.681    0.343
+== vk32, сеть 52.4 мс/кадр
+класс          рамок      P      R   AP50  AP50-95
+все             9949  0.704  0.545  0.607    0.366
+pedestrian      1096  0.783  0.575  0.682    0.344
+== torch
+класс          рамок      P      R   AP50  AP50-95
+все             9949  0.704  0.546  0.607    0.366
+pedestrian      1096  0.781  0.576  0.683    0.344
+
+$ python -m deploy.eval_ncnn vk16 960 ; ... cpu32 1280
+== vk16, сеть 18.7 мс/кадр
+класс          рамок      P      R   AP50  AP50-95
+все             9949  0.699  0.517  0.581    0.344
+pedestrian      1096  0.752  0.553  0.637    0.311
+== cpu32, сеть 243.0 мс/кадр
+класс          рамок      P      R   AP50  AP50-95
+все             9949  0.704  0.545  0.607    0.366
+
+== Desktop CPU: Intel Core i5-13400F (OpenVINO) ==============================================
+$ python -m deploy.eval_ov <out>/fp32/model.xml 1280 736 --speed
+$ python -m deploy.eval_ov <out>/int8/model.xml 1280 736 --speed ; ... (accuracy)
+fp32/model.xml 123.0 мс
+int8/model.xml 39.6 мс
+== int8/model.xml
+класс          рамок      P      R   AP50  AP50-95
+все             9949  0.680  0.542  0.593    0.337
+pedestrian      1096  0.703  0.568  0.640    0.295
+
+$ python -m deploy.ov_qac 1280 736 <out>
+INFO:nncf:Reverted 2 operations to the floating-point precision:
+	aten::sub/Subtract_1
+	aten::add/Add_4
+INFO:nncf:Algorithm completed: metric of the quantized model is greater than the metric of the initial model
+
+$ python -m deploy.eval_ov <out>/int8ac/model.xml 1280 736 --speed ; ... (accuracy)
+int8ac/model.xml 36.7 мс
+все             9949  0.701  0.544  0.605    0.366
+pedestrian      1096  0.781  0.578  0.685    0.343
+
+== Laptop: Intel Core i3-1115G4, Intel UHD Graphics (OpenVINO, int8ac model) ==================
+$ python deploy/bench.py <int8ac model.xml>
+GPU            задержка    42 мс  (23.9 к/с), компиляция 5 с
+CPU            задержка    95 мс  (10.5 к/с), компиляция 0 с
+GPU            поток кадров 18.1 к/с (4 запросов параллельно)
+CPU            поток кадров 10.6 к/с (4 запросов параллельно)
+MULTI:GPU,CPU  поток кадров 20.4 к/с (6 запросов параллельно)
+(second run)
+GPU            задержка    43 мс  (23.4 к/с), компиляция 5 с
+CPU            задержка   100 мс  (10.0 к/с), компиляция 0 с
+GPU            поток кадров 18.5 к/с (4 запросов параллельно)
+CPU            поток кадров 10.6 к/с (4 запросов параллельно)
+MULTI:GPU,CPU  поток кадров 20.6 к/с (6 запросов параллельно)
+
+Accuracy of the same INT8 model on the same 818 frames, per device:
+== GPU
+класс          рамок      P      R   AP50  AP50-95
+все             9949  0.707  0.550  0.608    0.365
+pedestrian      1096  0.773  0.578  0.682    0.342
+== CPU
+класс          рамок      P      R   AP50  AP50-95
+все             9949  0.701  0.544  0.605    0.366
+pedestrian      1096  0.781  0.578  0.685    0.343
+
+Whole pipeline (video decode + letterbox + inference + NMS + drawing), 300-frame 1280x720 video:
+$ python deploy/detect.py bdd_test.mp4 --device GPU --no-show --out out_GPU.mp4
+300 кадров за 13.1 с: 23.0 FPS на GPU
+$ python deploy/detect.py bdd_test.mp4 --device MULTI:GPU,CPU --no-show --out out_MULTI.mp4
+300 кадров за 13.6 с: 22.0 FPS на MULTI:GPU,CPU
